@@ -9,7 +9,8 @@ With your own 64-bit Python instead (the tinyasr folder must be next to this fil
 
 Hold Left Ctrl and speak.  Or tap it once (or click the talk button), speak,
 and it stops by itself.
-High beep = command sent.  Low beep = not.  To close it, say "סגור את העוזר" and then "כן".
+High beep = command sent.  Low beep = not.  To close it, click the X on the left twice,
+or say "סגור את העוזר" and then "כן".
 Everything heard, and any error, is written to voice.log next to this file.
 """
 import hashlib
@@ -29,7 +30,7 @@ from collections import deque
 import numpy as np
 from rapidfuzz import fuzz
 
-VERSION = 11
+VERSION = 12
 
 # ============================== SETTINGS ==============================
 # To change a setting on one PC, put it in settings.json next to this file, for
@@ -88,7 +89,7 @@ EXTRA_APPS = {
 # These work everywhere.
 GLOBAL = {
     ("מספרים", "הצג מספרים", "תראה מספרים"): "!numbers",
-    ("הסתר מספרים", "בטל", "ביטול", "תבטל"): "!cancel",
+    ("הסתר מספרים", "הסתר", "סגור מספרים", "הורד מספרים", "מחק מספרים", "בטל", "ביטול", "תבטל"): "!cancel",
     ("הגדל", "תגדיל", "הגדל מסך", "הגדל תצוגה"): "!bigger",
     ("הקטן", "תקטין", "הקטן מסך", "הקטן תצוגה"): "!smaller",
     ("שמור", "תשמור"): "ctrl+s",
@@ -1565,6 +1566,8 @@ class App:
         self.target = None              # last window that is not ours
         self.targets = []               # numbered rectangles
         self.overlay = None
+        self.numbers_window = None      # the window that the numbers belong to
+        self.exit_asked = False
         self.apps = []
         self.model = "TinyASR"
         self.new_version = 0            # downloaded and waiting
@@ -1596,7 +1599,7 @@ class App:
                               font=("Segoe UI", px(34), "bold"), anchor="e", justify="right")
         self.buttons = {}
         for key, text, func in (("talk", "דבר", self.talk_button),
-                                ("numbers", "מספרים", lambda: self.button_job("!numbers")),
+                                ("numbers", "מספרים", self.numbers_button),
                                 ("bigger", "הגדל", lambda: self.button_job("!toggle_bigger")),
                                 ("model", "מודל", lambda: self.button_job("!next_model")),
                                 ("cancel", "בטל", self.cancel)):
@@ -1605,8 +1608,14 @@ class App:
                           activebackground="#ffe68a", padx=int(18 * self.scale))
             b.pack(side="right", fill="y", padx=int(5 * self.scale), pady=int(6 * self.scale))
             self.buttons[key] = b
+        self.buttons["numbers"].config(width=6)     # the same size for both texts
+        self.exit = tk.Button(root, text="✕", command=self.exit_button, takefocus=0, relief="flat",
+                              font=("Segoe UI", px(20), "bold"), bg=COLORS["idle"], fg="white",
+                              activebackground="#b00020", activeforeground="white",
+                              padx=int(10 * self.scale))
+        self.exit.pack(side="left", fill="y", padx=int(5 * self.scale), pady=int(6 * self.scale))
         self.label.pack(side="right", fill="both", expand=True, padx=int(12 * self.scale))
-        root.protocol("WM_DELETE_WINDOW", lambda: None)     # only by voice
+        root.protocol("WM_DELETE_WINDOW", lambda: None)     # only by voice or the X
         root.geometry(f"{self.width}x{self.height}+0+0")
         root.deiconify()
         root.update()
@@ -1663,6 +1672,8 @@ class App:
             fg = user32.GetForegroundWindow()
             if fg and window_pid(fg) != os.getpid():
                 self.target = fg
+                if self.overlay is not None and fg != self.numbers_window:
+                    self.hide_numbers()             # they belong to another window
             down = bool(user32.GetAsyncKeyState(TALK_KEY) & 0x8000)
             if time.monotonic() < _sending:
                 pass                                # our own Ctrl+S and the like
@@ -1738,6 +1749,28 @@ class App:
         self.show("רגע...", "think")
         self.jobs.put((self.generation, "audio", audio))
 
+    def numbers_button(self):
+        """Shows the numbers, or hides them if they are on the screen."""
+        if self.overlay is not None:
+            self.hide_numbers()
+            self.show(READY)
+        else:
+            self.button_job("!numbers")
+
+    def exit_button(self):
+        """The second click closes, so that one wrong click does not."""
+        if self.exit_asked:
+            self.close()
+            return
+        self.exit_asked = True
+        self.quit_until = time.monotonic() + 6      # saying "yes" works too
+        self.exit.config(text="לסגור?", bg="#b00020")
+        self.root.after(6000, self.exit_reset)
+
+    def exit_reset(self):
+        self.exit_asked = False
+        self.exit.config(text="✕", bg=COLORS["idle"])
+
     def button_job(self, action):
         self.jobs.put((self.generation, "do", action))
 
@@ -1750,7 +1783,7 @@ class App:
         self.show("בוטל" if self.ready else "טוען, נא להמתין...")
 
     # ---- numbers on the screen ----
-    def draw_numbers(self, rects, generation):
+    def draw_numbers(self, rects, generation, hwnd=None):
         if generation != self.generation:
             return
         self.hide_numbers()
@@ -1777,11 +1810,14 @@ class App:
         o.update_idletasks()
         self.no_activate(user32.GetAncestor(o.winfo_id(), 2), click_through=True)
         self.overlay, self.targets = o, rects
+        self.numbers_window = hwnd or self.target
+        self.buttons["numbers"].config(text="הסתר")
 
     def hide_numbers(self):
         if self.overlay is not None:
             self.overlay.destroy()
         self.overlay, self.targets = None, []
+        self.buttons["numbers"].config(text="מספרים")
 
     # ---- worker thread: speech and commands ----
     def worker(self):
@@ -1966,8 +2002,8 @@ class App:
         logging.info("%d numbers in %s", len(rects), window_exe(hwnd))
         if not rects:
             raise CommandError("לא מצאתי כפתורים בחלון")
-        self.later(self.draw_numbers, rects, generation)
-        return f"{len(rects)} מספרים"
+        self.later(self.draw_numbers, rects, generation, hwnd)
+        return "אמור לחץ ואת המספר"
 
     def do_cancel(self):
         self.later(self.hide_numbers)
