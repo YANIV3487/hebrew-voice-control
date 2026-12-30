@@ -1,0 +1,50 @@
+diff --git a/src/context.rs b/src/context.rs
+index b207410..b8207e8 100644
+--- a/src/context.rs
++++ b/src/context.rs
+@@ -17,7 +17,7 @@ use alloc::vec::Vec;
+ pub const DEFAULT_CONTEXT_SCORE: f32 = 1.3;
+ 
+ /// Maximum number of extracted phrases kept in a context graph.
+-const MAX_PHRASES: usize = 32;
++const MAX_PHRASES: usize = 256; // local change (was 32): the whole command list
+ 
+ #[derive(Clone, Debug)]
+ struct Node {
+diff --git a/src/ffi.rs b/src/ffi.rs
+index 4d4f8cc..e98b1be 100644
+--- a/src/ffi.rs
++++ b/src/ffi.rs
+@@ -331,6 +331,15 @@ pub unsafe extern "C" fn tinyasr_set_threads(m: *mut Models, threads: u32) {
+     let _ = (m, threads);
+ }
+ 
++/// Local addition: speech starts above `on` and ends at or below `off` (set while no session or file is running).
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn tinyasr_set_vad(m: *mut Models, on: f32, off: f32) {
++    // SAFETY: m is null or came from tinyasr_load, and no session or file uses it at the moment.
++    if let Some(m) = unsafe { m.as_mut() } {
++        m.set_vad(on, off);
++    }
++}
++
+ /// A task of a parallel step: the host's parallel-for calls it with `ctx` and each index.
+ pub type Task = unsafe extern "C" fn(ctx: *mut core::ffi::c_void, i: usize);
+ /// The host's parallel-for: call `task(ctx, i)` for every i in 0..n (any threads, any order, possibly at the same time),
+diff --git a/src/lib.rs b/src/lib.rs
+index 1928d30..c869607 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -154,6 +154,12 @@ pub struct Models {
+ }
+ 
+ impl Models {
++    /// Local addition: speech detection thresholds for push-to-talk use.
++    pub fn set_vad(&mut self, on: f32, off: f32) {
++        self.asr.vad_on = on;
++        self.asr.vad_off = off;
++    }
++
+     pub fn load(f: Files) -> Result<Models, &'static str> {
+         Ok(Models {
+             asr: crate::model::Model::from_bytes(f.asr)?,

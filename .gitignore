@@ -1,0 +1,7 @@
+__pycache__/
+voice.log
+settings.json
+update_url.txt
+update/
+*.onnx
+*.gz
