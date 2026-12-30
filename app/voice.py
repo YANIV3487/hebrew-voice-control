@@ -29,7 +29,7 @@ from collections import deque
 import numpy as np
 from rapidfuzz import fuzz
 
-VERSION = 10
+VERSION = 11
 
 # ============================== SETTINGS ==============================
 # To change a setting on one PC, put it in settings.json next to this file, for
@@ -61,9 +61,10 @@ ALIASES = {
     "ווינאמפ": ["winamp"],
     "וינאמפ": ["winamp"],
     "כרום": ["google chrome", "chrome"],
-    "אדג'": ["microsoft edge"],
+    "אדג'": ["microsoft edge"], "אג'": ["microsoft edge"], "אייג'": ["microsoft edge"],
+    "ברייב": ["brave"], "בריי": ["brave"], "בריב": ["brave"], "ברייבי": ["brave"],
+    "אודסיטי": ["audacity"],
     "פיירפוקס": ["firefox"],
-    "דפדפן": ["google chrome", "microsoft edge", "firefox"],
     "פנקס רשימות": ["notepad", "פנקס רשימות"],
     "נוטפד": ["notepad", "פנקס רשימות"],
     "מחשבון": ["calculator", "מחשבון"],
@@ -113,12 +114,14 @@ GLOBAL = {
     ("שולחן עבודה", "הצג שולחן עבודה"): "win+d",
     ("החלף חלון", "חלון הבא"): "alt+tab",
     ("חלון מלא",): "win+up",
-    ("סגור חלון", "סגור תוכנה", "סגור תוכנית"): "alt+f4",
+    ("סגור", "סגור חלון", "סגור תוכנה", "סגור תוכנית"): "!close_window",
     ("נגן", "תנגן", "פליי"): "mediaplay",
     ("עצור", "תעצור", "סטופ"): "mediastop",
     ("תפריט התחלה", "פתח תפריט התחלה", "תפריט התחל", "פתח תפריט התחל", "הצג תפריט התחלה",
-     "סגור תפריט התחלה", "התחל"): "win",
-    ("מזער חלון", "מזער"): "win+down",
+     "סגור תפריט התחלה", "התחל",
+     # Mishearings of the same
+     "אתכם", "תפריט אתכם", "פתח תפריט אתכם"): "win",
+    ("מזער חלון", "מזער"): "!minimize_window",
     ("נעל מחשב", "נעל מסך"): "win+l",
     ("צלם מסך", "צילום מסך"): "win+printscreen",
     ("מנהל המשימות", "פתח מנהל המשימות"): "ctrl+shift+esc",
@@ -129,10 +132,12 @@ GLOBAL = {
     ("הדפס",): "ctrl+p",
     ("רווח", "לחץ רווח"): "space",
     ("מה השעה", "מה שעה"): "!time",
+    ("מה התאריך", "איזה יום היום", "מה היום", "איזה תאריך היום", "מה התאריך היום"): "!date",
     ("החלף מודל", "מודל הבא"): "!next_model",
     ("התקן עדכון", "עדכן עכשיו", "עדכן את העוזר"): "!update",
     ("השווה מודלים", "השוואת מודלים"): "!compare",
-    ("סגור את העוזר", "סגור עוזר קולי", "סגור את הסרגל", "סגור שליטה קולית"): "!quit",
+    ("סגור את העוזר", "סגור עוזר קולי", "סגור את הסרגל", "סגור שליטה קולית",
+     "סגור מסייע"): "!quit",
     ("השיר הבא",): "medianext",
     ("השיר הקודם",): "mediaprev",
 }
@@ -162,15 +167,33 @@ PROGRAMS = {
 FOLDERS = {"הורדות": "shell:Downloads", "מסמכים": "shell:Personal",
            "תמונות": "shell:My Pictures", "מוזיקה": "shell:My Music",
            "סרטונים": "shell:My Video", "המחשב": "shell:MyComputerFolder",
-           "סל מיחזור": "shell:RecycleBinFolder"}
-SITES = {"יוטיוב": "https://www.youtube.com", "גוגל": "https://www.google.com",
-         "אינטרנט": "https://www.google.com", "ג'ימייל": "https://mail.google.com",
+           "סל מיחזור": "shell:RecycleBinFolder", "לוח הבקרה": "shell:ControlPanelFolder",
+           "קונטרול פאנל": "shell:ControlPanelFolder", "Control Panel": "shell:ControlPanelFolder",
+           "CTRL פאנל": "shell:ControlPanelFolder"}
+BROWSER = "https://www.google.com"      # opens in the browser that Windows uses
+SITES = {"דפדפן": BROWSER, "בראוזר": BROWSER, "יוטיוב": "https://www.youtube.com", "גוגל": BROWSER,
+         "אינטרנט": BROWSER, "ג'ימייל": "https://mail.google.com",
          "פייסבוק": "https://www.facebook.com", "ויקיפדיה": "https://he.wikipedia.org",
          "וואטסאפ": "https://web.whatsapp.com"}
 
+# "Search ... in ...": the ways to say the place -> address, {} is what to search
+SEARCH_IN = {
+    ("ספוטיפיי", "ספוטיפי", "spotify"): "spotify:search:{}",
+    ("יוטיוב", "youtube"): "https://www.youtube.com/results?search_query={}",
+    ("גוגל", "google"): "https://www.google.com/search?q={}",
+    ("ויקיפדיה", "wikipedia"): "https://he.wikipedia.org/w/index.php?search={}",
+}
+
+# Foreign names the way the Hebrew models write them -> the real name
+NAMES = {
+    "אבי רוד": "Abbey Road", "אבי ראוד": "Abbey Road", "אביי רוד": "Abbey Road",
+    "abyroad": "Abbey Road", "abby road": "Abbey Road", "everyroad": "Abbey Road",
+    "ביטלס": "The Beatles", "הביטלס": "The Beatles",
+}
+
 # Never run these on a "close enough" match, only on an exact one.
 NO_WINDOW = ("win", "media", "alt+tab", "ctrl+shift+esc")
-EXACT_ONLY = ("!quit", "alt+f4", "delete", "ctrl+w", "win+l")
+EXACT_ONLY = ("!quit", "!close_window", "!minimize_window", "delete", "ctrl+w", "win+l")
 
 # "Save as" shortcut by program; everything else uses the default.
 SAVE_AS_DEFAULT = "ctrl+shift+s"
@@ -204,6 +227,9 @@ OPEN_VERBS = ["פתח", "תפתח", "תפתחי", "הפעל", "תפעיל", "ת�
 CLICK_VERBS = ["לחץ", "תלחץ", "לחצי", "ללחוץ", "לחיצה", "הקש", "קליק"]
 TYPE_VERBS = ["הקלד", "תקליד", "כתוב", "תכתוב"]
 SEARCH_VERBS = ["חפש", "תחפש", "חיפוש", "לחפש"]
+PLAY_VERBS = ["נגן", "תנגן", "תנגני", "לנגן", "השמע", "תשמיע", "תשמיעי"]
+# First words that are heard wrongly -> what was said
+MISHEARD_START = {"אף אל": "הפעל", "אפעל": "הפעל", "שטח": "פתח"}
 POLITE = ["בבקשה", "אנא", "נא"]
 
 # ========================= TEXT UNDERSTANDING =========================
@@ -223,8 +249,8 @@ def _nset(words):
     return {norm(w) for w in words}
 
 
-OPEN_N, CLICK_N, TYPE_N, SEARCH_N, POLITE_N = map(
-    _nset, (OPEN_VERBS, CLICK_VERBS, TYPE_VERBS, SEARCH_VERBS, POLITE))
+OPEN_N, CLICK_N, TYPE_N, SEARCH_N, PLAY_N, POLITE_N = map(
+    _nset, (OPEN_VERBS, CLICK_VERBS, TYPE_VERBS, SEARCH_VERBS, PLAY_VERBS, POLITE))
 RECORD_N = norm("הקלט")
 
 _UNITS = {}
@@ -288,7 +314,7 @@ for _line in """
 _FILLER = _nset("את לי בבקשה נא אנא של שלי עכשיו בשבילי".split())
 _LEAD = _nset("אני רוצה תוכל תוכלי אפשר אתה את יכול יכולה בוא אז אוקיי טוב היי צריך".split())
 _VOLUME = _nset("ווליום וליום עוצמה עוצמת קול שמע סאונד צליל רמקול רמקולים".split())
-ALL_VERBS = set(_VERBS) | OPEN_N | CLICK_N | TYPE_N | SEARCH_N
+ALL_VERBS = set(_VERBS) | OPEN_N | CLICK_N | TYPE_N | SEARCH_N | PLAY_N
 
 
 def canon(text):
@@ -370,11 +396,40 @@ def lookup(table, spoken, fuzzy=True):
     return None
 
 
+SPOTIFY = "spotify:search:{}"
+GOOGLE = "https://www.google.com/search?q={}"
+
+
+def search_place(text):
+    """'אבי רוד ב-Spotify' -> ('אבי רוד', address).  The address is None without a place."""
+    words = text.split()
+    for at_end in (True, False):
+        for size in (1, 2):                     # "בספוטיפיי", "ב spotify"
+            if len(words) <= size:
+                continue
+            part = norm(" ".join(words[-size:] if at_end else words[:size]).replace("-", " "))
+            if not part.startswith("ב"):
+                continue
+            part = part[1:].strip()
+            for names, address in SEARCH_IN.items():
+                if any(fuzz.ratio(part, norm(n)) >= 85 for n in names):
+                    left = words[:-size] if at_end else words[size:]
+                    return real_name(" ".join(left)), address
+    return real_name(text), None
+
+
+def real_name(text):
+    text = re.sub(r"^(?:את|של)\s+", "", text.strip(" .,!?"))
+    text = re.sub(r"^ה?(?:אלבום|שיר|להקה|זמר|זמרת)\s+(?:של\s+)?(?=\S)", "", text)
+    names = {norm(k): v for k, v in NAMES.items()}
+    return names.get(norm(text), text)
+
+
 def parse(text, exe="", numbers_shown=False):
     """Like parse_one.  When extra sentences were heard, uses the first that is a command."""
     whole = parse_one(text, exe, numbers_shown)
     parts = [x for x in re.split(r"[.?!]+(?:\s+|$)", text) if norm(x)]
-    if len(parts) > 1 and (whole is None or whole[0] == "open"):
+    if len(parts) > 1 and (whole is None or whole[0] in ("open", "close", "minimize")):
         for part in parts:
             found = parse_one(part, exe, numbers_shown)
             if found:
@@ -391,6 +446,12 @@ def parse_one(text, exe="", numbers_shown=False):
         raw.pop()
     # A stand-alone punctuation mark must not shift the words
     raw = [w for w in raw if norm(w)]
+    for size in (2, 1):
+        start = norm(" ".join(raw[:size]))
+        said = next((v for k, v in MISHEARD_START.items() if norm(k) == start), None)
+        if said and len(raw) > size:
+            raw = [said] + raw[size:]
+            break
     # "אני רוצה לפתוח ..." -> "לפתוח ..."
     lead = 0
     while lead < len(raw) and norm(raw[lead]) in _LEAD:
@@ -420,8 +481,16 @@ def parse_one(text, exe="", numbers_shown=False):
     if first == RECORD_N and rest and not prog:     # misheard "הקלד"
         return ("type", rest)
     if first in SEARCH_N and rest:
-        rest = re.sub(r"^(?:בגוגל|בגוגל את|את)\s+", "", rest)
-        return ("search", rest)
+        what, address = search_place(rest)
+        if not address and "spotify" in exe.lower():
+            address = SPOTIFY
+        return ("search", (what, address or GOOGLE))
+    if first in PLAY_N and rest and not prog:
+        what, address = search_place(rest)
+        return ("play", (what, address or SPOTIFY))
+    m = re.match(r"^(?:מה |איך )?(?:מזג ה?אוויר)\b(.*)$", " ".join(raw).strip(" ?."))
+    if m:
+        return ("search", ("מזג האוויר" + m.group(1), GOOGLE))
 
     # "לחץ שבע", "לחץ על מספר 7", "לחיצה כפולה 7", "קליק ימני 7"
     words = spoken.split()
@@ -449,7 +518,33 @@ def parse_one(text, exe="", numbers_shown=False):
     action = lookup(GLOBAL, spoken, fuzzy=not opening)
     if action:
         return ("do", action)
-    return ("open", rest) if opening else None
+    if opening:
+        return ("open", rest)
+    verb = _VERBS.get(first)
+    if rest and verb == norm("סגור"):
+        return ("close", rest)
+    if rest and verb == norm("מזער"):
+        return ("minimize", rest)
+    return None
+
+
+def bare_name(heard, apps):
+    """A program or place said without "open".  (name, sure) or None."""
+    if len(norm(heard).split()) > 4:
+        return None
+    if find_place(heard):
+        return heard, True
+    found = find_app(heard, apps)
+    if not found:
+        return None
+    said, name = norm(heard), norm(found[0])
+    if said == name or any(said == norm(a) for a in ALIASES):
+        return heard, True
+    # Only the sound is the same: worth asking, not worth guessing
+    sound = skeleton(said).replace(" ", "")
+    if len(sound) >= 3 and sound == skeleton(name).replace(" ", ""):
+        return found[0], False
+    return None
 
 
 def find_place(name):
@@ -457,7 +552,7 @@ def find_place(name):
     c = re.sub("^(?:תיקיית|תיקית|תיקייה|תיקיה|אתר) ", "", canon(name))
     for table in (FOLDERS, SITES):
         for k, target in table.items():
-            if c == canon(k) or (len(c) >= 5 and fuzz.ratio(c, canon(k)) >= 85):
+            if c == canon(k) or (len(c) >= 5 and fuzz.ratio(c, canon(k)) >= 84):
                 return k, target
     return None
 
@@ -942,6 +1037,10 @@ if sys.platform == "win32":
     _sig(user32, "GetClassNameW", ctypes.c_int, W.HWND, W.LPWSTR, ctypes.c_int)
     _sig(user32, "GetAncestor", W.HWND, W.HWND, W.UINT)
     _sig(user32, "IsWindow", W.BOOL, W.HWND)
+    _sig(user32, "GetWindowTextLengthW", ctypes.c_int, W.HWND)
+    _sig(user32, "GetWindowTextW", ctypes.c_int, W.HWND, W.LPWSTR, ctypes.c_int)
+    _sig(user32, "ShowWindowAsync", W.BOOL, W.HWND, ctypes.c_int)
+    _sig(user32, "PostMessageW", W.BOOL, W.HWND, W.UINT, W.WPARAM, W.LPARAM)
     _sig(user32, "IsWindowVisible", W.BOOL, W.HWND)
     _sig(user32, "EnumWindows", W.BOOL, ENUMPROC, W.LPARAM)
     _sig(user32, "EnumChildWindows", W.BOOL, W.HWND, ENUMPROC, W.LPARAM)
@@ -1095,6 +1194,25 @@ def list_windows(parent=None):
     return found
 
 
+def open_windows():
+    """[(name, window)] of the programs on the taskbar, front first.  Each window
+    appears twice: by the program's own name and by the end of its title."""
+    found = []
+    for h in list_windows():
+        n = user32.GetWindowTextLengthW(h)
+        if not n or not user32.IsWindowVisible(h) or window_pid(h) == os.getpid() \
+                or class_name(h) in DESKTOP:
+            continue
+        buf = ctypes.create_unicode_buffer(n + 1)
+        user32.GetWindowTextW(h, buf, n + 1)
+        found.append((re.split(r" [-\u2013\u2014] ", buf.value)[-1], h))
+        found.append((window_exe(h), h))
+    return found
+
+
+DESKTOP = ("Progman", "#32769", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd")
+
+
 def is_file_dialog(hwnd):
     if not hwnd or class_name(hwnd) != "#32770":
         return False
@@ -1121,8 +1239,41 @@ def installed_apps():
             for folder, _, files in os.walk(root):
                 apps += [(f[:-4], os.path.join(folder, f)) for f in files
                          if f.lower().endswith(".lnk")]
+    apps += registered_programs(apps)
     logging.info("%d programs found", len(apps))
     return apps
+
+
+def registered_programs(known):
+    """Browsers, and programs that run by name, which the Start menu did not list."""
+    import winreg
+    names = [norm(a) for a, _ in known]
+    found = []
+
+    def add(name, path):
+        path = os.path.expandvars(path.strip().strip('"'))
+        if norm(name) and os.path.isfile(path) and not any(norm(name) in n for n in names):
+            names.append(norm(name))
+            found.append((name, path))
+
+    for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        for place, sub in ((r"SOFTWARE\Clients\StartMenuInternet", r"\shell\open\command"),
+                           (r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths", "")):
+            try:
+                with winreg.OpenKey(root, place) as k:
+                    keys = [winreg.EnumKey(k, i) for i in range(winreg.QueryInfoKey(k)[0])]
+            except OSError:
+                continue
+            for key in keys:
+                try:
+                    path = winreg.QueryValue(root, place + "\\" + key + sub)
+                    name = winreg.QueryValue(root, place + "\\" + key) if sub else ""
+                    add(name or os.path.splitext(key)[0], path)
+                except OSError:
+                    pass
+    if found:
+        logging.info("Also found: %s", ", ".join(n for n, _ in found))
+    return found
 
 
 def launch(target):
@@ -1424,6 +1575,7 @@ class App:
         self.closing = False
         self.exit_code = 0
         self.quit_until = 0.0           # waiting for "yes" to closing
+        self.offer = (0.0, "")          # waiting for "yes" to opening this program
         self.build()
         threading.Thread(target=self.worker, daemon=True).start()
         self.root.after(20, self.tick)
@@ -1741,11 +1893,27 @@ class App:
                     self.later(self.show, "העוזר נשאר פתוח", "ok")
                     self.beep(True)
                     return
+                (until, name), self.offer = self.offer, (0.0, "")
+                answer = canon(heard) if time.monotonic() < until else ""
+                if answer in NO:
+                    self.later(self.show, "בסדר", "ok")
+                    self.beep(True)
+                    return
                 exe = window_exe(self.target)
                 if canon(heard) not in {canon("השווה מודלים"), canon("השוואת מודלים"),
                                         canon("החלף מודל")}:
                     self.last_audio = value
-                command = parse(heard, exe, bool(self.targets))
+                command = ("open", name) if answer in YES else parse(
+                    heard, exe, bool(self.targets))
+                if command is None:
+                    bare = bare_name(heard, self.apps)
+                    if bare and not bare[1]:
+                        logging.info("Asking about %r", bare[0])
+                        self.offer = (time.monotonic() + 20, bare[0])
+                        self.later(self.show, f"לפתוח {bare[0]}? אמור כן או לא", "ok")
+                        self.beep(True)
+                        return
+                    command = bare and ("open", bare[0])
                 logging.info("Window %r, command %r", exe, command)
                 if command is None:
                     raise CommandError("לא הבנתי")
@@ -1849,8 +2017,68 @@ class App:
         self.focus_target()
         type_text(text)
 
-    def cmd_search(self, text):
-        os.startfile("https://www.google.com/search?q=" + urllib.parse.quote(text))
+    def cmd_search(self, value):
+        text, address = value
+        logging.info("Searching %r in %s", text, address)
+        try:
+            os.startfile(address.format(urllib.parse.quote(text)))
+        except OSError:
+            if address != SPOTIFY:
+                raise
+            os.startfile("https://open.spotify.com/search/" + urllib.parse.quote(text))
+        return "חיפוש: " + text
+
+    def cmd_play(self, value):
+        """Search, then number the results: no program lets us just play the first."""
+        generation = self.generation
+        self.cmd_search(value)
+        want = "spotify" if value[1] == SPOTIFY else ""
+        end = time.monotonic() + 8
+        time.sleep(1)
+        while time.monotonic() < end and want not in window_exe(user32.GetForegroundWindow()):
+            time.sleep(0.2)
+        time.sleep(2)                       # the results are still loading
+        if generation != self.generation:
+            return None
+        try:
+            self.do_numbers()
+        except Exception as e:              # the search itself did work
+            logging.info("No numbers on the results: %s", e)
+            return "חיפוש: " + value[0]
+        return "אמור לחץ ואת המספר"
+
+    def named_window(self, name):
+        found = find_app(name, open_windows())
+        if not found:
+            raise CommandError("התוכנה לא פתוחה")
+        return found
+
+    def cmd_close(self, name):
+        title, hwnd = self.named_window(name)
+        self.close_window(hwnd)
+        return "נסגר: " + title
+
+    def cmd_minimize(self, name):
+        title, hwnd = self.named_window(name)
+        user32.ShowWindowAsync(hwnd, 6)
+        return title
+
+    @staticmethod
+    def close_window(hwnd):
+        """The same as clicking its X, so it still asks about unsaved work."""
+        logging.info("Closing a window of %r", window_exe(hwnd))
+        if class_name(hwnd) in DESKTOP:     # there Alt+F4 would offer to shut down
+            raise CommandError("אין חלון לסגור")
+        if not user32.PostMessageW(hwnd, 0x0112, 0xF060, 0):
+            raise CommandError("אי אפשר לסגור את החלון")
+
+    def do_close_window(self):
+        self.close_window(self.focus_target())
+
+    def do_minimize_window(self):
+        hwnd = self.focus_target()
+        if class_name(hwnd) not in DESKTOP:
+            user32.ShowWindowAsync(hwnd, 6)
 
     def cmd_volume(self, value):
         how, n = value
@@ -1948,15 +2176,24 @@ class App:
     def do_time(self):
         return time.strftime("%H:%M")
 
+    def do_date(self):
+        t = time.localtime()
+        day = "שני שלישי רביעי חמישי שישי שבת ראשון".split()[t.tm_wday]
+        month = ("ינואר פברואר מרץ אפריל מאי יוני יולי אוגוסט ספטמבר אוקטובר נובמבר "
+                 "דצמבר").split()[t.tm_mon - 1]
+        return f"{'' if day == 'שבת' else 'יום '}{day}, {t.tm_mday} ב{month} {t.tm_year}"
+
     def cmd_open(self, name):
         found = find_app(name, self.apps)
         place = find_place(name)
-        if place and (not found or place[0] in FOLDERS):
+        if place and (not found or place[0] in FOLDERS or place[1] == BROWSER):
             found = place
         if not found:
             action = lookup(GLOBAL, "פתח " + name)
             if action:
                 return self.cmd_do(action)
+            near = sorted(self.apps, key=lambda a: -fuzz.ratio(skeleton(name), skeleton(a[0])))
+            logging.info("No program for %r.  Nearest: %s", name, [a[0] for a in near[:4]])
             raise CommandError("לא מצאתי תוכנה")
         logging.info("Opening %r -> %r", name, found)
         launch(found[1])

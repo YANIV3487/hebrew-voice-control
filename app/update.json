@@ -1,8 +1,8 @@
 {
-  "version": 10,
+  "version": 11,
   "files": {
     "voice.py": {
-      "sha256": "2ab3d211ddef0f4337b6f5487a9046ea2d24edbd9b595deffa7ed3e0713ff749"
+      "sha256": "5957dfdcfce2b1d16b219ad283bc77c573eafb62ba2206b5f84dfd690a1c3cdd"
     },
     "tinyasr/tinyasr.dll": {
       "sha256": "6a44eab11d48be954ee4670a4dcaa7d236d2f85b8bf015e0d9b305f5795715ae"
