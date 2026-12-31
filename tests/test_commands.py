@@ -61,6 +61,16 @@ for a in ("הדפדפן","בראוזר","אינטרנט"): eq(v.find_place(a)[1]
 wins=[("Audacity",1),("audacity",1),("Song",2),("spotify",2),("Microsoft\u200b Edge",3),("msedge",3)]
 for a,w in {"אודה סיטי":1,"הוא עוד עשיתי":1,"ספוטיפיי":2,"אדג'":3,"חלום":None,"לשוניות":None,"את העוזרת":None}.items():
     r=v.find_app(a,wins); eq(r and r[1],w,"window "+a)
+# Speech
+import re
+K=v.recorded_phrases(); src=open(v.__file__,encoding='utf-8').read()
+SP_=lambda t:[k for kind,k in v.speech_parts(t,K) if kind=='voice']
+for m in re.findall(r'CommandError\(\s*"([^"]+)"',src)+["לא שמעתי","המיקרופון חלש מדי","מפעיל אדג'","עוצמה 60","השעה 12 ו30","השעה 1 בדיוק","היום יום שישי ה31 בדצמבר","מודל: Zipformer","מתקין עדכון...","לסגור? אמור כן או לא"]: eq(SP_(m),[],"not recorded: "+m)
+eq(v.speech_parts("מפעיל Adobe Photoshop 2025",K),[("clip","מפעיל"),("voice","Adobe Photoshop 2025")],"parts")
+eq(v.speech_parts("לפתוח ברייב אמור כן או לא",K),[("clip","לפתוח"),("clip","ברייב"),("clip","אמור כן או לא")],"parts")
+for a,w in {"Microsoft Edge":"אדג'","Google Chrome":"כרום","Winamp":"ווינאמפ","Cubase 13":"קיובייס","Steam":"Steam","WordPad":"WordPad","Audacity":"אודסיטי"}.items(): eq(v.spoken_name(a),w,a)
+for a,w in {"CTRL פאנל":"לוח הבקרה","בראוזר":"דפדפן","הורדות":"הורדות"}.items(): eq(v.place_name(a),w,a)
+for a,w in {"מאזין פתח כרום":"פתח כרום","מאזין. ווליום 60":"ווליום 60","מאזין":"","מזין נגן":"נגן","פתח כרום":"פתח כרום","מזער":"מזער","מספרים":"מספרים","מחשבון":"מחשבון","":""}.items(): eq(v.without_our_word(a),w,a)
 for k in list(v.GLOBAL.values())+[a for p in v.PROGRAMS.values() for a in p.values()]:
     if k[0]=="!": assert hasattr(v.App,"do_"+k[1:]),k
     else:

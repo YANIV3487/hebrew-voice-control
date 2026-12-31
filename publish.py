@@ -12,7 +12,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent
 APP = ROOT / "app"
-FILES = ["voice.py", "tinyasr/tinyasr.dll", "models/wh.dll"]
+FILES = ["voice.py", "models/speech.npz", "tinyasr/tinyasr.dll", "models/wh.dll"]
 
 subprocess.run([sys.executable, str(ROOT / "tests" / "test_commands.py")], check=True)
 version = int(re.search(r"^VERSION = (\d+)$", (APP / "voice.py").read_text("utf-8"), re.M)[1])

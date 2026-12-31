@@ -1,8 +1,11 @@
 {
-  "version": 12,
+  "version": 13,
   "files": {
     "voice.py": {
-      "sha256": "bddf8326275605ce1bf9fc3888d06d70681e47030cec03a70ebecdf2c20a8df1"
+      "sha256": "66f2bc55d20b3393f95d2d1dc1ea9cac8ca599cd0d2dd8bd6006a2e840ce9b10"
+    },
+    "models/speech.npz": {
+      "sha256": "5045420ee2eff9e601936bffd9a7482660686df5c52d9a38506e61edcbdf21db"
     },
     "tinyasr/tinyasr.dll": {
       "sha256": "6a44eab11d48be954ee4670a4dcaa7d236d2f85b8bf015e0d9b305f5795715ae"

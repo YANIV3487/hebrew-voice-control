@@ -9,7 +9,7 @@ With your own 64-bit Python instead (the tinyasr folder must be next to this fil
 
 Hold Left Ctrl and speak.  Or tap it once (or click the talk button), speak,
 and it stops by itself.
-High beep = command sent.  Low beep = not.  To close it, click the X on the left twice,
+It says what it did, or what went wrong.  To close it, click the X on the left twice,
 or say "סגור את העוזר" and then "כן".
 Everything heard, and any error, is written to voice.log next to this file.
 """
@@ -30,7 +30,7 @@ from collections import deque
 import numpy as np
 from rapidfuzz import fuzz
 
-VERSION = 12
+VERSION = 13
 
 # ============================== SETTINGS ==============================
 # To change a setting on one PC, put it in settings.json next to this file, for
@@ -38,6 +38,8 @@ VERSION = 12
 
 # Speech models: TinyASR (the tinyasr folder) and every whisper.cpp model file
 # (*.bin) in the models folder.  Switch with the model button or "החלף מודל".
+SPEAK = True                # say what happened; False = only beeps
+LISTENING_WORD = "מאזין"    # said when listening starts; "" = the chime
 WORD_BOOST = 3.0            # push towards the command words; above 3.5 harms accuracy
 ZIPFORMER_BOOST = 1.5       # the same for the Zipformer model
 UPDATE_HOURS = 6            # how often to look for a new version
@@ -64,7 +66,7 @@ ALIASES = {
     "כרום": ["google chrome", "chrome"],
     "אדג'": ["microsoft edge"], "אג'": ["microsoft edge"], "אייג'": ["microsoft edge"],
     "ברייב": ["brave"], "בריי": ["brave"], "בריב": ["brave"], "ברייבי": ["brave"],
-    "אודסיטי": ["audacity"],
+    "אודסיטי": ["audacity"], "ספוטיפיי": ["spotify"],
     "פיירפוקס": ["firefox"],
     "פנקס רשימות": ["notepad", "פנקס רשימות"],
     "נוטפד": ["notepad", "פנקס רשימות"],
@@ -724,20 +726,213 @@ class Recorder:
 
 def make_chime():
     """Two soft rising notes, as a WAV file in memory."""
-    import io
-    import wave
     parts = []
     for freq, secs in ((660, 0.06), (990, 0.09)):
         t = np.arange(int(44100 * secs)) / 44100
         fade = np.minimum(1, np.minimum(t, secs - t) / 0.012)
         parts.append(0.25 * fade * np.sin(2 * np.pi * freq * t))
+    return make_wav(np.concatenate(parts) * 32767, 44100)
+
+
+# =============================== SPEECH ===============================
+# The Hebrew phrases were recorded by a computer voice into models/speech.npz
+# (tools/make_speech.py).  Names in English are said by a voice of Windows.
+
+PHRASES = """
+מאזין|מוכן|בוצע|מפעיל|פותח|סוגר|מחפש|לפתוח|מודל|עוצמה|השעה|היום|שגיאה|בסדר|בדיוק|מושתק|השמע פועל
+אמור כן או לא|לסגור? אמור כן או לא|העוזר נשאר פתוח|אמור לחץ ואת המספר|יש שאלה על המסך
+הגרסה הכי חדשה כבר מותקנת|מתקין עדכון|המיקרופון לא עובד|לא נמצא מיקרופון
+לא שמעתי|לא הבנתי|המיקרופון חלש מדי|Windows חסם את הפעולה|שחרר את מקש הדיבור|אין חלון פתוח
+לא הצלחתי לעבור לחלון|לא מצאתי כפתורים בחלון|חלון השמירה לא נפתח|לא שמעתי שם|חלון השמירה נסגר
+התוכנה לא פתוחה|אין חלון לסגור|אי אפשר לסגור את החלון|עדכונים לא מוגדרים|לא הצלחתי לבדוק עדכונים
+מותקן רק מודל אחד|קודם אמור משהו|לא מצאתי תוכנה|קודם אמור מספרים|אין מספר כזה
+יום ראשון|יום שני|יום שלישי|יום רביעי|יום חמישי|יום שישי|שבת
+בינואר|בפברואר|במרץ|באפריל|במאי|ביוני|ביולי|באוגוסט|בספטמבר|באוקטובר|בנובמבר|בדצמבר
+""".strip().replace("\n", "|").split("|")
+SPEECH_RATE = 22050
+
+
+def recorded_phrases():
+    """Everything that speech.npz should hold.  '7' is a number, 'ו7' the minutes
+    after an hour, 'ה7' a day of the month."""
+    names = [spoken_name(n) for n in ALIASES] + [place_name(k) for k in (*FOLDERS, *SITES)]
+    return list(dict.fromkeys(
+        PHRASES + names + ["TinyASR", "Zipformer"] + [str(i) for i in range(101)] +
+        [f"ו{i}" for i in range(1, 60)] + [f"ה{i}" for i in range(1, 32)]))
+
+
+def spoken_name(app):
+    """'Microsoft Edge' -> 'אדג\'', if it has a Hebrew name."""
+    n = norm(app)
+    for alias, targets in ALIASES.items():
+        if n == norm(alias) or any(re.search(rf"\b{re.escape(norm(t))}\b", n) for t in targets):
+            wanted = targets[0]
+            return next(a for a, t in ALIASES.items() if t[0] == wanted)
+    return app
+
+
+def place_name(key):
+    """The first name of the same folder or site."""
+    for table in (FOLDERS, SITES):
+        if key in table:
+            return next(k for k, target in table.items() if target == table[key])
+    return key
+
+
+def speech_parts(text, known):
+    """'מפעיל Audacity' -> [('clip', 'מפעיל'), ('voice', 'Audacity')], longest clips first."""
+    keys = {norm(k): k for k in known}
+    words, parts = text.split(), []
+    while words:
+        for size in range(len(words), 0, -1):
+            key = keys.get(norm(" ".join(words[:size])))
+            if key:
+                parts.append(("clip", key))
+                words = words[size:]
+                break
+        else:
+            if parts and parts[-1][0] == "voice":
+                parts[-1] = ("voice", parts[-1][1] + " " + words.pop(0))
+            else:
+                parts.append(("voice", words.pop(0)))
+    return [p for p in parts if norm(p[1])]
+
+
+def without_our_word(heard):
+    """The microphone may also hear the PC say that it is listening."""
+    words = heard.split()
+    if words and fuzz.ratio(norm(words[0]), norm(LISTENING_WORD)) >= 80:
+        return " ".join(words[1:])
+    return heard
+
+
+def make_wav(samples, rate):
+    import io
+    import wave
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
-        w.setframerate(44100)
-        w.writeframes((np.concatenate(parts) * 32767).astype("<i2").tobytes())
+        w.setframerate(rate)
+        w.writeframes(samples.astype("<i2").tobytes())
     return buf.getvalue()
+
+
+class Talker(threading.Thread):
+    """Says the results aloud, by itself so that nothing waits for it."""
+
+    def __init__(self, sound):
+        super().__init__(daemon=True)
+        self.sound = sound
+        self.queue = queue.Queue()
+        self.turn = 0                       # a newer one makes older speech stale
+        self.voices = {}
+        self.clips = {}
+        path = os.path.join(HERE, "models", "speech.npz")
+        try:
+            with np.load(path) as f:
+                self.clips = {k: f[k] for k in f.files}
+        except Exception as e:
+            logging.warning("No recorded phrases, so only beeps: %s", e)
+        if SPEAK and LISTENING_WORD in self.clips:
+            sound.chime = make_wav(self.clips[LISTENING_WORD], SPEECH_RATE)
+            sound.says_word = True
+        self.start()
+
+    def say(self, text):
+        self.turn += 1
+        self.queue.put((self.turn, text))
+
+    def stop(self):
+        self.turn += 1
+        winsound.PlaySound(None, 0)
+
+    def run(self):
+        import comtypes
+        try:
+            comtypes.CoInitializeEx(0)
+        except OSError:
+            pass
+        folder = os.path.join(os.environ["LOCALAPPDATA"], "HebrewVoice")
+        if SPEAK:
+            try:
+                self.find_voices()
+            except Exception as e:
+                logging.warning("No Windows voices: %s", e)
+        while True:
+            turn, text = self.queue.get()
+            if turn != self.turn:
+                continue
+            try:
+                samples = self.samples(text)
+                self.sound.normal.wait(1)           # not while the PC is muted
+                if turn != self.turn or not len(samples):
+                    continue
+                winsound.PlaySound(None, 0)
+                path = os.path.join(folder, f"speech{turn % 2}.wav")
+                with open(path, "wb") as f:
+                    f.write(make_wav(samples, SPEECH_RATE))
+                if turn == self.turn:
+                    winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC |
+                                       winsound.SND_NODEFAULT)
+            except Exception:
+                logging.exception("Could not say %r", text)
+
+    def samples(self, text):
+        out = []
+        for kind, part in speech_parts(text, self.clips):
+            if kind == "clip":
+                out.append(self.clips[part])
+            else:
+                try:
+                    out.append(self.windows_voice(part))
+                except Exception as e:
+                    logging.warning("No Windows voice for %r: %s", part, e)
+            out.append(np.zeros(SPEECH_RATE // 20, dtype="<i2"))
+        return np.concatenate(out) if out else np.zeros(0, dtype="<i2")
+
+    def find_voices(self):
+        """One voice for each language: {language code: voice}."""
+        from comtypes.client import CreateObject
+        found = []
+        try:                                    # the newer kind, for example Hebrew "Asaf"
+            c = CreateObject("SAPI.SpObjectTokenCategory")
+            c.SetId(r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech_OneCore\Voices", False)
+            found += list(c.EnumerateTokens())
+        except Exception as e:
+            logging.info("No OneCore voices: %s", e)
+        found += list(CreateObject("SAPI.SpVoice").GetVoices())     # these replace them
+        self.voices = {}
+        for t in found:
+            code = int(t.GetAttribute("Language").split(";")[0], 16) & 0x3FF
+            self.voices[code] = t
+        logging.info("Windows voices: %s", [t.GetDescription() for t in self.voices.values()])
+
+    def windows_voice(self, text):
+        """Said by an installed voice of that language; nothing if there is none."""
+        import wave
+        from comtypes.client import CreateObject
+        token = self.voices.get(0x0D if re.search("[א-ת]", text) else 0x09)
+        if token is None:
+            return np.zeros(0, dtype="<i2")
+        path = os.path.join(os.environ["LOCALAPPDATA"], "HebrewVoice", "name.wav")
+        voice, stream = CreateObject("SAPI.SpVoice"), CreateObject("SAPI.SpFileStream")
+        stream.Open(path, 3)                    # 3 = create for writing
+        try:
+            voice.Voice = token
+            voice.AudioOutputStream = stream
+            voice.Speak(text)
+        finally:
+            stream.Close()
+        with wave.open(path) as w:
+            rate = w.getframerate()
+            data = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2")
+        if rate != SPEECH_RATE:
+            n = len(data) * SPEECH_RATE // rate
+            data = np.interp(np.linspace(0, len(data) - 1, n), np.arange(len(data)), data)
+            data = data.astype("<i2")
+        loud = np.nonzero(np.abs(data.astype(int)) > 200)[0]
+        return data[loud[0]:loud[-1] + 1] if len(loud) else data[:0]
 
 
 _model = None
@@ -1344,6 +1539,7 @@ class ListeningSound(threading.Thread):
         os.makedirs(folder, exist_ok=True)
         self.marker = os.path.join(folder, "muted_by_us")
         self.chime = make_chime()
+        self.says_word = False
         self.start()
 
     def listen(self, on):
@@ -1559,6 +1755,8 @@ class App:
         self.rec = Recorder()
         self.sound = None               # made by the worker, once COM is ready
         self.sound_on = False
+        self.talker = None
+        self.spoken = ""                # what to say, when it is not what the bar shows
         self.ready = False
         self.recording = None           # None, "key" or "button"
         self.key_was_down = False
@@ -1728,26 +1926,29 @@ class App:
         self.last_used = time.monotonic()
         if not self.ready:
             return
+        self.talker.stop()
         try:
             self.rec.start()
         except Exception:
             logging.exception("Microphone error")
             self.show("המיקרופון לא עובד", "bad")
-            self.jobs.put((self.generation, "beep", False))
+            self.jobs.put((self.generation, "error", "המיקרופון לא עובד"))
             return
         self.recording = how
-        self.show("מקשיב...", "listen")
+        self.show("מאזין...", "listen")
 
     def stop_listening(self):
         length = time.monotonic() - self.rec.started
         self.recording = None
         audio = self.rec.stop()
         self.set_sound(False)
-        if length < 0.25 or not self.rec.spoke:     # nothing was said
+        # Speech during our own word is not noticed, so then the model decides
+        maybe = self.sound.says_word and length > 0.4
+        if length < 0.25 or not (self.rec.spoke or maybe):      # nothing was said
             self.show(READY)
             return
         self.show("רגע...", "think")
-        self.jobs.put((self.generation, "audio", audio))
+        self.jobs.put((self.generation, "audio" if self.rec.spoke else "maybe", audio))
 
     def numbers_button(self):
         """Shows the numbers, or hides them if they are on the screen."""
@@ -1827,6 +2028,7 @@ class App:
             self.finder = None
             self.bigger = Bigger()
             self.sound = ListeningSound(self.rec)
+            self.talker = Talker(self.sound)
             if self.bigger.on:                      # left on by a crash
                 self.later(self.buttons["bigger"].config, {"text": "הקטן"})
             self.apps = installed_apps()
@@ -1861,11 +2063,11 @@ class App:
             pass                                    # tells launcher.py that all is well
         threading.Thread(target=self.updates, daemon=True).start()
         self.later(self.show, *((READY,) if mic else ("לא נמצא מיקרופון", "bad")))
-        self.beep(mic)
+        self.tell(mic, "מוכן" if mic else "לא נמצא מיקרופון")
         while True:
             generation, kind, value = self.jobs.get()
-            if kind == "beep":
-                self.beep(value)
+            if kind == "error":
+                self.tell(False, value)
             elif generation == self.generation:
                 self.handle(generation, kind, value)
 
@@ -1897,6 +2099,13 @@ class App:
         self.exit_code = RESTART
         self.close()
 
+    def tell(self, ok, text):
+        """Say it, or beep when speech is off."""
+        if SPEAK and self.talker.clips:
+            self.talker.say(text)
+        else:
+            self.beep(ok)
+
     def beep(self, ok):
         if self.sound is not None:
             self.sound.normal.wait(1)           # not while the PC is muted
@@ -1907,33 +2116,37 @@ class App:
 
     def handle(self, generation, kind, value):
         self.last_used = time.monotonic()
-        heard = ""
+        heard = self.spoken = ""
         try:
-            if kind == "audio":
+            if kind in ("audio", "maybe"):
                 t = time.monotonic()
                 heard = transcribe(value)
                 logging.info("Heard %r (%.1f s of sound, loudness %.3f, %s took %.1f s)", heard,
                              len(value) / RATE, level(value), self.model, time.monotonic() - t)
                 if generation != self.generation:
                     return                          # cancelled meanwhile
+                if self.sound.says_word:
+                    heard = without_our_word(heard)
+                if not heard and kind == "maybe":
+                    self.later(self.show, READY)
+                    return
                 if not heard:
                     self.last_audio = value
                     raise CommandError("לא שמעתי" if level(value) > 0.02
                                        else "המיקרופון חלש מדי")
                 asked, self.quit_until = time.monotonic() < self.quit_until, 0.0
                 if asked and canon(heard) in YES:
-                    self.beep(True)
                     self.later(self.close)
                     return
                 if asked and canon(heard) in NO:
                     self.later(self.show, "העוזר נשאר פתוח", "ok")
-                    self.beep(True)
+                    self.tell(True, "העוזר נשאר פתוח")
                     return
                 (until, name), self.offer = self.offer, (0.0, "")
                 answer = canon(heard) if time.monotonic() < until else ""
                 if answer in NO:
                     self.later(self.show, "בסדר", "ok")
-                    self.beep(True)
+                    self.tell(True, "בסדר")
                     return
                 exe = window_exe(self.target)
                 if canon(heard) not in {canon("השווה מודלים"), canon("השוואת מודלים"),
@@ -1947,7 +2160,7 @@ class App:
                         logging.info("Asking about %r", bare[0])
                         self.offer = (time.monotonic() + 20, bare[0])
                         self.later(self.show, f"לפתוח {bare[0]}? אמור כן או לא", "ok")
-                        self.beep(True)
+                        self.tell(True, f"לפתוח {spoken_name(bare[0])} אמור כן או לא")
                         return
                     command = bare and ("open", bare[0])
                 logging.info("Window %r, command %r", exe, command)
@@ -1957,15 +2170,15 @@ class App:
             message = getattr(self, "cmd_" + kind)(value)
             text = " · ".join(x for x in (heard, message) if x) or "בוצע"
             self.later(self.show, text, "ok")
-            self.beep(True)
+            self.tell(True, self.spoken or message or "בוצע")
         except CommandError as e:
             logging.info("Not done: %s", e)
             self.later(self.show, f"{e}: {heard}" if heard else str(e), "bad")
-            self.beep(False)
+            self.tell(False, str(e))
         except Exception:
             logging.exception("Command failed")
             self.later(self.show, f"שגיאה: {heard}", "bad")
-            self.beep(False)
+            self.tell(False, "שגיאה")
 
     def focus_target(self):
         """Make sure keys go to his program and not to our bar."""
@@ -2062,6 +2275,7 @@ class App:
             if address != SPOTIFY:
                 raise
             os.startfile("https://open.spotify.com/search/" + urllib.parse.quote(text))
+        self.spoken = "מחפש " + text
         return "חיפוש: " + text
 
     def cmd_play(self, value):
@@ -2081,6 +2295,7 @@ class App:
         except Exception as e:              # the search itself did work
             logging.info("No numbers on the results: %s", e)
             return "חיפוש: " + value[0]
+        self.spoken = ""
         return "אמור לחץ ואת המספר"
 
     def named_window(self, name):
@@ -2092,11 +2307,13 @@ class App:
     def cmd_close(self, name):
         title, hwnd = self.named_window(name)
         self.close_window(hwnd)
-        return "נסגר: " + title
+        self.spoken = "סוגר " + spoken_name(title)
+        return "סוגר " + title
 
     def cmd_minimize(self, name):
         title, hwnd = self.named_window(name)
         user32.ShowWindowAsync(hwnd, 6)
+        self.spoken = "בוצע"
         return title
 
     @staticmethod
@@ -2177,7 +2394,7 @@ class App:
                 raise CommandError("לא הצלחתי לבדוק עדכונים")
         if not self.new_version:
             return "הגרסה הכי חדשה כבר מותקנת"
-        self.later(self.restart)
+        self.later(self.root.after, 2000, self.restart)     # time to say so
         return "מתקין עדכון..."
 
     def do_next_model(self):
@@ -2207,9 +2424,12 @@ class App:
                 results.append(f"{name}: {text or '-'} ({took:.1f})")
         finally:
             load_model(self.model)
+        self.spoken = "בוצע"
         return "\n".join(results)
 
     def do_time(self):
+        t = time.localtime()
+        self.spoken = f"השעה {t.tm_hour % 12 or 12} " + (f"ו{t.tm_min}" if t.tm_min else "בדיוק")
         return time.strftime("%H:%M")
 
     def do_date(self):
@@ -2217,7 +2437,9 @@ class App:
         day = "שני שלישי רביעי חמישי שישי שבת ראשון".split()[t.tm_wday]
         month = ("ינואר פברואר מרץ אפריל מאי יוני יולי אוגוסט ספטמבר אוקטובר נובמבר "
                  "דצמבר").split()[t.tm_mon - 1]
-        return f"{'' if day == 'שבת' else 'יום '}{day}, {t.tm_mday} ב{month} {t.tm_year}"
+        day = day if day == "שבת" else "יום " + day
+        self.spoken = f"היום {day} ה{t.tm_mday} ב{month}"
+        return f"{day}, {t.tm_mday} ב{month} {t.tm_year}"
 
     def cmd_open(self, name):
         found = find_app(name, self.apps)
@@ -2233,7 +2455,11 @@ class App:
             raise CommandError("לא מצאתי תוכנה")
         logging.info("Opening %r -> %r", name, found)
         launch(found[1])
-        return found[0]
+        if found is place:
+            self.spoken = "פותח " + place_name(found[0])
+            return "פותח " + found[0]
+        self.spoken = "מפעיל " + spoken_name(found[0])
+        return "מפעיל " + found[0]
 
     def cmd_click(self, value):
         n, button = value

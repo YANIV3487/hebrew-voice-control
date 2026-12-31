@@ -1,1 +1,2 @@
 wh.cpp over github.com/ggml-org/whisper.cpp commit c331e9ca30b539cb5104150cabd654b6d6cd011c
+speech.npz: recorded with tools/make_speech.py from the voice OpenVoiceOS-Model-Exports/vits-he_il-shaul-phonikud (huggingface.co, MIT)
